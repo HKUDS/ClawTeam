@@ -43,7 +43,7 @@ Requires Python 3.10+. For P2P transport support: `pip install "clawteam[p2p]"`.
 ## Prerequisites
 
 - `tmux` installed (default spawn backend)
-- A CLI coding agent such as `claude`, `codex`, `gemini`, `kimi`, `nanobot`, or `openclaw`
+- A CLI coding agent such as `claude`, `codex`, `gemini`, `kimi`, `nanobot`, `openclaw`, or `hermes`
 - A git repository for worktree isolation and context features
 - Default dependencies installed if you want the TUI wizard (`clawteam profile wizard`)
 
@@ -213,6 +213,7 @@ Common validated CLIs include:
 - `kimi`
 - `nanobot`
 - `openclaw`
+- `hermes` (Hermes Agent; workers need the tmux backend — oneshot mode exits after a single task)
 
 OpenClaw worker spawns are normalized automatically. Bare `openclaw` commands are promoted to
 the agent entrypoint and wired with `--local`, `--session-id`, and `--message` as needed.

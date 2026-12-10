@@ -7,6 +7,7 @@ from unittest.mock import patch
 from clawteam.spawn.adapters import (
     NativeCliAdapter,
     command_basename,
+    is_hermes_command,
     is_interactive_cli,
     is_nanobot_command,
     is_opencode_command,
@@ -38,8 +39,15 @@ class TestCLIDetection:
         assert not is_pi_command(["python"])
         assert not is_pi_command([])
 
+    def test_is_hermes_command(self):
+        assert is_hermes_command(["hermes"])
+        assert is_hermes_command(["/home/user/.local/bin/hermes"])
+        assert not is_hermes_command(["hermes-agent"])
+        assert not is_hermes_command(["claude"])
+        assert not is_hermes_command([])
+
     def test_is_interactive_cli_covers_all_known(self):
-        for cmd in ["claude", "codex", "nanobot", "gemini", "kimi", "qwen", "opencode", "pi"]:
+        for cmd in ["claude", "codex", "nanobot", "gemini", "kimi", "qwen", "opencode", "pi", "hermes"]:
             assert is_interactive_cli([cmd]), f"{cmd} should be interactive"
 
     def test_is_nanobot_command_accepts_docker_wrapper(self):
@@ -71,6 +79,12 @@ class TestPrepareCommandSkipPermissions:
         )
         assert "--yolo" in result.final_command
 
+    def test_hermes_gets_yolo(self):
+        result = self.adapter.prepare_command(
+            ["hermes"], skip_permissions=True,
+        )
+        assert "--yolo" in result.final_command
+
     def test_claude_unchanged(self):
         result = self.adapter.prepare_command(
             ["claude"], skip_permissions=True,
@@ -98,6 +112,28 @@ class TestPrepareCommandPrompt:
         assert "-p" in result.final_command
         assert "analyse this" in result.final_command
         assert result.post_launch_prompt is None
+
+    def test_hermes_interactive_gets_post_launch_prompt(self):
+        result = self.adapter.prepare_command(
+            ["hermes"], prompt="hello", interactive=True,
+        )
+        assert result.post_launch_prompt == "hello"
+        assert "-p" not in result.final_command
+        assert "-z" not in result.final_command
+
+    def test_hermes_interactive_with_skip_permissions(self):
+        result = self.adapter.prepare_command(
+            ["hermes"], prompt="hello", interactive=True, skip_permissions=True,
+        )
+        assert result.post_launch_prompt == "hello"
+        assert "--yolo" in result.final_command
+
+    def test_hermes_noninteractive_gets_oneshot_flag(self):
+        result = self.adapter.prepare_command(
+            ["hermes"], prompt="hello", interactive=False,
+        )
+        assert result.post_launch_prompt is None
+        assert result.final_command == ["hermes", "-z", "hello"]
 
     def test_claude_interactive_gets_post_launch_prompt(self):
         result = self.adapter.prepare_command(
