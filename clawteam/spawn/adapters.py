@@ -60,6 +60,7 @@ class NativeCliAdapter:
                 or is_kimi_command(normalized_command)
                 or is_qwen_command(normalized_command)
                 or is_opencode_command(normalized_command)
+                or is_hermes_command(normalized_command)
             ):
                 final_command.append("--yolo")
 
@@ -128,6 +129,18 @@ class NativeCliAdapter:
                     final_command.extend(["-i", prompt])
                 else:
                     final_command.extend(["-p", prompt])
+        elif is_hermes_command(normalized_command):
+            # Hermes uses -p/--profile for profiles, so the task must never
+            # be passed as -p. Interactive workers get the prompt pasted
+            # into the REPL (post_launch_prompt), like Claude Code.
+            # Non-interactive runs use oneshot mode (-z): a single task
+            # that exits afterwards, so it cannot serve as a long-lived
+            # ClawTeam worker (use the tmux backend instead).
+            if prompt:
+                if interactive:
+                    post_launch_prompt = prompt
+                else:
+                    final_command.extend(["-z", prompt])
         elif prompt:
             if interactive and is_claude_command(normalized_command):
                 post_launch_prompt = prompt
@@ -222,6 +235,11 @@ def is_pi_command(command: list[str]) -> bool:
     return command_basename(command) == "pi"
 
 
+def is_hermes_command(command: list[str]) -> bool:
+    """Check if the command is a Hermes Agent CLI invocation."""
+    return command_basename(command) == "hermes"
+
+
 def is_interactive_cli(command: list[str]) -> bool:
     """Check if the command is a known interactive AI coding CLI."""
     return (
@@ -234,4 +252,5 @@ def is_interactive_cli(command: list[str]) -> bool:
         or is_opencode_command(command)
         or is_openclaw_command(command)
         or is_pi_command(command)
+        or is_hermes_command(command)
     )

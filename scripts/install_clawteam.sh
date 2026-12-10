@@ -61,6 +61,7 @@ install_clawteam_skills() {
     "Cursor|$HOME/.cursor/skills|$HOME/.cursor"
     "OpenHarness|${OPENHARNESS_CONFIG_DIR:-$HOME/.openharness}/skills|${OPENHARNESS_CONFIG_DIR:-$HOME/.openharness}"
     "Ohmo|${OHMO_WORKSPACE:-$HOME/.ohmo}/skills|${OHMO_WORKSPACE:-$HOME/.ohmo}"
+    "Hermes|${HERMES_HOME:-$HOME/.hermes}/skills|${HERMES_HOME:-$HOME/.hermes}"
   )
 
   local detected=()
