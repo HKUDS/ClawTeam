@@ -93,10 +93,10 @@ class FileTaskStore(BaseTaskStore):
             blocked_by=blocked_by or [],
             metadata=metadata or {},
         )
-        self._validate_blocked_by_unlocked(task.id, task.blocked_by)
-        if task.blocked_by:
-            task.status = TaskStatus.blocked
         with self._write_lock():
+            task.blocked_by = self._pending_blockers_unlocked(task.id, task.blocked_by)
+            if task.blocked_by:
+                task.status = TaskStatus.blocked
             self._save_unlocked(task)
         try:
             from clawteam.team.redis_wakeup import publish_wakeup, team_channel
@@ -188,14 +188,14 @@ class FileTaskStore(BaseTaskStore):
                     if b not in task.blocks:
                         task.blocks.append(b)
             if add_blocked_by:
-                proposed_blocked_by = list(task.blocked_by)
-                for b in add_blocked_by:
-                    if b not in proposed_blocked_by:
-                        proposed_blocked_by.append(b)
-                self._validate_blocked_by_unlocked(task.id, proposed_blocked_by)
-                task.blocked_by = proposed_blocked_by
-                if task.blocked_by and task.status == TaskStatus.pending:
-                    task.status = TaskStatus.blocked
+                blockers = self._pending_blockers_unlocked(
+                    task.id, task.blocked_by + add_blocked_by
+                )
+                if task.status == TaskStatus.pending or (
+                    task.status == TaskStatus.blocked and task.blocked_by
+                ):
+                    task.status = TaskStatus.blocked if blockers else TaskStatus.pending
+                task.blocked_by = blockers
             if metadata:
                 task.metadata.update(metadata)
             task.updated_at = _now_iso()
@@ -313,15 +313,15 @@ class FileTaskStore(BaseTaskStore):
             tasks.sort(key=lambda task: (priority_order.get(task.priority, 2), task.created_at, task.id))
         return tasks
 
-    def _validate_blocked_by_unlocked(self, task_id: str, blocked_by: list[str]) -> None:
+    def _pending_blockers_unlocked(self, task_id: str, blocked_by: list[str]) -> list[str]:
         if task_id in blocked_by:
             raise ValueError(f"Task '{task_id}' cannot be blocked by itself")
 
-        graph: dict[str, list[str]] = {
-            task.id: list(task.blocked_by)
-            for task in self._list_tasks_unlocked()
-        }
-        graph[task_id] = list(blocked_by)
+        tasks = self._list_tasks_unlocked()
+        completed = {task.id for task in tasks if task.status == TaskStatus.completed}
+        pending = list(dict.fromkeys(dep for dep in blocked_by if dep not in completed))
+        graph: dict[str, list[str]] = {task.id: list(task.blocked_by) for task in tasks}
+        graph[task_id] = pending
 
         visiting: set[str] = set()
         visited: set[str] = set()
@@ -342,6 +342,7 @@ class FileTaskStore(BaseTaskStore):
         for node in graph:
             if _visit(node):
                 raise ValueError("Task dependencies cannot contain cycles")
+        return pending
 
     def _save_unlocked(self, task: TaskItem) -> None:
         path = _task_path(self.team_name, task.id)
@@ -366,7 +367,7 @@ class FileTaskStore(BaseTaskStore):
                 data = json.loads(f.read_text(encoding="utf-8"))
                 task = TaskItem.model_validate(data)
                 if completed_task_id in task.blocked_by:
-                    task.blocked_by.remove(completed_task_id)
+                    task.blocked_by = [dep for dep in task.blocked_by if dep != completed_task_id]
                     if not task.blocked_by and task.status == TaskStatus.blocked:
                         task.status = TaskStatus.pending
                     task.updated_at = _now_iso()

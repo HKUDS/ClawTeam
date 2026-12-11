@@ -189,6 +189,40 @@ class TestTaskList:
 class TestDependencyResolution:
     """When a task completes, its dependents should get unblocked."""
 
+    @pytest.mark.parametrize("attach_on_create", [True, False])
+    def test_completed_prerequisites_do_not_block_new_work(self, store, attach_on_create):
+        done = store.create("Collect sources")
+        store.update(done.id, status=TaskStatus.completed)
+        active = store.create("Review sources")
+
+        def dependent(subject, blockers):
+            if attach_on_create:
+                return store.create(subject, blocked_by=blockers)
+            task = store.create(subject)
+            return store.update(task.id, add_blocked_by=blockers)
+
+        ready = dependent("Summarize sources", [done.id])
+        assert ready.status == TaskStatus.pending
+        assert store.get(ready.id).blocked_by == []
+
+        waiting = dependent("Publish review", [active.id, done.id, active.id])
+        assert waiting.status == TaskStatus.blocked
+        assert store.get(waiting.id).blocked_by == [active.id]
+        store.update(active.id, status=TaskStatus.completed)
+        assert store.get(waiting.id).status == TaskStatus.pending
+
+    def test_completion_releases_legacy_duplicate_blockers(self, store):
+        prerequisite = store.create("Review sources")
+        dependent = store.create("Publish review", blocked_by=[prerequisite.id])
+        dependent.blocked_by.append(prerequisite.id)
+        with store._write_lock():
+            store._save_unlocked(dependent)
+
+        store.update(prerequisite.id, status=TaskStatus.completed)
+        saved = store.get(dependent.id)
+        assert saved.blocked_by == []
+        assert saved.status == TaskStatus.pending
+
     def test_completing_task_unblocks_dependent(self, store):
         t1 = store.create("prerequisite")
         t2 = store.create("depends on t1", blocked_by=[t1.id])
